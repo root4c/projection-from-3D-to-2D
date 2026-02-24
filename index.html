@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <title>3D to 2D 직선 투영 시각화</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            height: 100vh;
+            width: 100vw;
+            background-color: #121212;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+
+        #left-panel {
+            width: 50%;
+            height: 100%;
+            position: relative;
+            border-right: 2px solid #333;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #webgl-container {
+            flex-grow: 1;
+            width: 100%;
+            position: relative;
+        }
+
+        #webgl-container canvas {
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+        }
+
+        #right-panel {
+            width: 50%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            background-color: #1a1a1a;
+        }
+
+        #ui-container {
+            padding: 20px;
+            background-color: #242424;
+            border-bottom: 2px solid #333;
+            flex-shrink: 0;
+        }
+
+        .ui-section {
+            margin-bottom: 15px;
+        }
+
+        .ui-section h3 {
+            margin-top: 0;
+            margin-bottom: 10px;
+            font-size: 1.2em;
+            color: #4fc3f7;
+        }
+
+        .input-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+            flex-wrap: wrap;
+        }
+
+        .input-row label {
+            font-weight: bold;
+            width: 25px;
+            text-align: right;
+        }
+
+        .input-row input {
+            width: 60px;
+            background-color: #333;
+            color: white;
+            border: 1px solid #555;
+            padding: 5px;
+            border-radius: 4px;
+            text-align: center;
+        }
+
+        button {
+            background-color: #0288d1;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            margin-left: 10px;
+        }
+
+        button:hover {
+            background-color: #039be5;
+        }
+
+        .checkbox-container {
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+            color: #ccc;
+            font-size: 0.9em;
+            margin-top: 10px;
+        }
+
+        .checkbox-container input {
+            margin-right: 8px;
+            cursor: pointer;
+        }
+
+        #canvas-wrapper {
+            flex-grow: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #0d0d0d;
+            position: relative;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        #projection-canvas {
+            background-color: #111;
+            border: 1px solid #444;
+            border-radius: 4px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+        }
+
+        /* 결과 표시 텍스트 상자 (UI 안쪽으로 옮겨짐) */
+        #result-display {
+            margin-top: 15px;
+            padding: 15px;
+            background-color: #1a1a1a;
+            border-radius: 6px;
+            border-left: 4px solid #ffeb3b;
+        }
+
+        .result-title {
+            font-size: 1.1em;
+            color: #aaa;
+            margin-bottom: 5px;
+        }
+
+        .huge-result {
+            font-size: 2em;
+            font-weight: bold;
+            color: #ffeb3b;
+        }
+
+        .error-msg {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #ff5252;
+        }
+
+        #camera-hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background-color: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 8px;
+            pointer-events: none;
+            border: 1px solid #444;
+            z-index: 10;
+        }
+
+        .hud-title {
+            color: #ff5252;
+            font-weight: bold;
+            margin-bottom: 5px;
+            font-size: 0.9em;
+        }
+
+        .hud-coords {
+            font-family: monospace;
+            font-size: 1.1em;
+            color: #fff;
+        }
+    </style>
+    <!-- Three.js 기본 라이브러리 및 컨트롤 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+
+<body>
+
+    <div id="left-panel">
+        <div id="camera-hud">
+            <div class="hud-title">현재 카메라 위치 (실시간)</div>
+            <div id="hud-coords" class="hud-coords">X: 10.0 Y: 10.0 Z: 10.0</div>
+        </div>
+        <div id="webgl-container"></div>
+    </div>
+
+    <div id="right-panel">
+        <div id="ui-container">
+            <div class="ui-section">
+                <h3>직선 방향벡터 (a, b, c) 입력</h3>
+                <div class="input-row">
+                    <label>a:</label> <input type="number" id="input-a" value="2" step="0.5">
+                    <label>b:</label> <input type="number" id="input-b" value="3" step="0.5">
+                    <label>c:</label> <input type="number" id="input-c" value="4" step="0.5">
+                    <button id="btn-apply">적용</button>
+                </div>
+            </div>
+
+            <div class="ui-section" style="margin-bottom: 0;">
+                <h3>카메라 위치 (cx, cy, cz) 직접 이동</h3>
+                <div class="input-row">
+                    <label>cx:</label> <input type="number" id="input-cx" value="10" step="1">
+                    <label>cy:</label> <input type="number" id="input-cy" value="10" step="1">
+                    <label>cz:</label> <input type="number" id="input-cz" value="10" step="1">
+                    <button id="btn-move-camera">카메라 이동</button>
+                </div>
+                <label class="checkbox-container">
+                    <input type="checkbox" id="check-auto" checked>
+                    값이 바뀌거나 시점이 이동하면 자동으로 2D 결과 재계산
+                </label>
+            </div>
+
+            <!-- 새로 옮긴 계산 결과 UI -->
+            <div id="result-display">
+                <div class="result-title">화면 투영 기울기</div>
+                <div id="result-text" class="huge-result">m = 0.000</div>
+            </div>
+        </div>
+
+        <div id="canvas-wrapper">
+            <canvas id="projection-canvas" width="600" height="600"></canvas>
+        </div>
+    </div>
+
+    <script>
+        // 에러를 화면에 띄워 디버그 용이하게 처리
+        window.addEventListener('error', function (event) {
+            console.error(event.error);
+        });
+
+        // ==========================================
+        // 1. 3D 뷰 및 Three.js 초기화
+        // ==========================================
+        const container = document.getElementById('webgl-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color('#121212');
+
+        const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+        camera.position.set(10, 10, 10);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setSize(400, 400); // 임시 크기
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.target.set(0, 0, 0);
+
+        // ==========================================
+        // 2. 조명 및 3D 객체
+        // ==========================================
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+        scene.add(ambientLight);
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.6);
+        directionalLight.position.set(20, 30, 20);
+        scene.add(directionalLight);
+
+        // 안전한 원기둥 기반의 두꺼운 선 그리기 함수
+        function createCylinderLine(startArr, endArr, colorHex, radius) {
+            const start = new THREE.Vector3(...startArr);
+            const end = new THREE.Vector3(...endArr);
+            const dist = start.distanceTo(end);
+
+            if (dist < 0.0001) {
+                const dummy = new THREE.Object3D();
+                return dummy;
+            }
+
+            const geometry = new THREE.CylinderGeometry(radius, radius, dist, 8, 1, false);
+            const material = new THREE.MeshLambertMaterial({ color: colorHex });
+            const cylinder = new THREE.Mesh(geometry, material);
+
+            const position = end.clone().add(start).divideScalar(2);
+            cylinder.position.copy(position);
+            cylinder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
+            return cylinder;
+        }
+
+        // X(빨강), Y(초록), Z(파랑) 두꺼운 중심축
+        const axesThickness = 0.08;
+        scene.add(createCylinderLine([-15, 0, 0], [15, 0, 0], 0xff3333, axesThickness));
+        scene.add(createCylinderLine([0, -15, 0], [0, 15, 0], 0x33ff33, axesThickness));
+        scene.add(createCylinderLine([0, 0, -15], [0, 0, 15], 0x3333ff, axesThickness));
+
+        // 원점 강조 (하얀색 거대 구)
+        const originGeo = new THREE.SphereGeometry(0.4, 32, 32);
+        const originMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+        const originSphere = new THREE.Mesh(originGeo, originMat);
+        scene.add(originSphere);
+
+        // 카메라 위치 마커 (빨간 구)
+        const camMarkerGeo = new THREE.SphereGeometry(0.3, 16, 16);
+        const camMarkerMat = new THREE.MeshBasicMaterial({ color: 0xff5555, wireframe: true });
+        const camMarkerSphere = new THREE.Mesh(camMarkerGeo, camMarkerMat);
+        scene.add(camMarkerSphere);
+
+        // 텍스트 라벨 (스프라이트)
+        function createTextSprite(text, colorStr) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128; canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = colorStr;
+            ctx.font = 'bold 36px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 64, 32);
+
+            const texture = new THREE.CanvasTexture(canvas);
+            const spriteMaterial = new THREE.SpriteMaterial({ map: texture, depthTest: false });
+            const sprite = new THREE.Sprite(spriteMaterial);
+            sprite.scale.set(3, 1.5, 1);
+            return sprite;
+        }
+
+        // 5단위 라벨 및 정수 격자점
+        function drawGridPoints() {
+            const dotGeo = new THREE.BufferGeometry();
+            const dotPos = [];
+            for (let i = -15; i <= 15; i++) {
+                if (i === 0) continue;
+
+                // X축 점과 라벨
+                dotPos.push(i, 0, 0);
+                if (i % 5 === 0) {
+                    let lbl = createTextSprite(i.toString(), '#ff7777');
+                    lbl.position.set(i, -1, 0); scene.add(lbl);
+                }
+
+                // Y축 점과 라벨
+                dotPos.push(0, i, 0);
+                if (i % 5 === 0) {
+                    let lbl = createTextSprite(i.toString(), '#77ff77');
+                    lbl.position.set(1.5, i, 0); scene.add(lbl);
+                }
+
+                // Z축 점과 라벨
+                dotPos.push(0, 0, i);
+                if (i % 5 === 0) {
+                    let lbl = createTextSprite(i.toString(), '#7777ff');
+                    lbl.position.set(0, -1, i); scene.add(lbl);
+                }
+            }
+            dotGeo.setAttribute('position', new THREE.Float32BufferAttribute(dotPos, 3));
+            const dotMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.15 });
+            scene.add(new THREE.Points(dotGeo, dotMat));
+        }
+        drawGridPoints();
+
+        // 사용자가 입력한 노란색 직선 관리
+        let customLine = null;
+        function update3DLine(a, b, c) {
+            if (customLine) {
+                scene.remove(customLine);
+                if (customLine.geometry) customLine.geometry.dispose();
+                if (customLine.material) customLine.material.dispose();
+                customLine = null;
+            }
+
+            if (a === 0 && b === 0 && c === 0) return;
+
+            const maxVal = Math.max(Math.abs(a), Math.abs(b), Math.abs(c));
+            const t = maxVal > 0 ? (15 / maxVal) : 0;
+
+            customLine = createCylinderLine(
+                [-t * a, -t * b, -t * c],
+                [t * a, t * b, t * c],
+                0xffff00,
+                0.12
+            );
+            scene.add(customLine);
+        }
+
+        // ==========================================
+        // 3. 레이아웃 리사이징 로직
+        // ==========================================
+        const canvas2d = document.getElementById('projection-canvas');
+        const wrapper2d = document.getElementById('canvas-wrapper');
+
+        function resizeLayout() {
+            const w3d = Math.max(10, container.clientWidth);
+            const h3d = Math.max(10, container.clientHeight);
+
+            camera.aspect = w3d / h3d;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w3d, h3d);
+
+            const w2d = Math.max(10, wrapper2d.clientWidth - 40);
+            const h2d = Math.max(10, wrapper2d.clientHeight - 40);
+            const size = Math.min(w2d, h2d);
+
+            canvas2d.width = size;
+            canvas2d.height = size;
+
+            calculateProjection();
+        }
+        window.addEventListener('resize', resizeLayout);
+
+        // ==========================================
+        // 4. 애니메이션 루프
+        // ==========================================
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        controls.addEventListener('change', () => {
+            const cx = camera.position.x;
+            const cy = camera.position.y;
+            const cz = camera.position.z;
+
+            camMarkerSphere.position.set(cx, cy, cz);
+            document.getElementById('hud-coords').innerText = 'X: ' + cx.toFixed(1) + '  Y: ' + cy.toFixed(1) + '  Z: ' + cz.toFixed(1);
+
+            document.getElementById('input-cx').value = cx.toFixed(2);
+            document.getElementById('input-cy').value = cy.toFixed(2);
+            document.getElementById('input-cz').value = cz.toFixed(2);
+
+            if (document.getElementById('check-auto').checked) {
+                calculateProjection();
+            }
+        });
+
+        // ==========================================
+        // 5. 투영 계산 공식 및 2D 페인팅
+        // ==========================================
+        function calculateProjection() {
+            const ctx = canvas2d.getContext('2d');
+            const cw = canvas2d.width;
+            const ch = canvas2d.height;
+            if (cw < 10 || ch < 10) return;
+
+            ctx.clearRect(0, 0, cw, ch);
+
+            const centerX = cw / 2;
+            const centerY = ch / 2;
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.moveTo(centerX, 0); ctx.lineTo(centerX, ch);
+            ctx.moveTo(0, centerY); ctx.lineTo(cw, centerY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            const a = parseFloat(document.getElementById('input-a').value) || 0;
+            const b = parseFloat(document.getElementById('input-b').value) || 0;
+            const c = parseFloat(document.getElementById('input-c').value) || 0;
+
+            camera.updateMatrixWorld();
+
+            function getScreenPos(x, y, z) {
+                const vec = new THREE.Vector3(x, y, z);
+                vec.project(camera);
+
+                const px = (vec.x * 0.5 + 0.5) * cw;
+                const py = (-vec.y * 0.5 + 0.5) * ch;
+                return { x: px, y: py, z: vec.z };
+            }
+
+            const posA = getScreenPos(0, 0, 0);
+            const posB = getScreenPos(a, b, c);
+
+            const posX = getScreenPos(10, 0, 0);
+            const posY = getScreenPos(0, 10, 0);
+            const posZ = getScreenPos(0, 0, 10);
+
+            function drawAxis2D(endPos, color, label) {
+                if (posA.z > 1 || endPos.z > 1) return;
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(posA.x, posA.y);
+                ctx.lineTo(endPos.x, endPos.y);
+                ctx.stroke();
+
+                ctx.fillStyle = color;
+                ctx.font = 'bold 16px Arial';
+                ctx.fillText(label, endPos.x + 5, endPos.y - 5);
+            }
+
+            drawAxis2D(posX, '#ff5555', 'X');
+            drawAxis2D(posY, '#55ff55', 'Y');
+            drawAxis2D(posZ, '#5555ff', 'Z');
+
+            const resultBox = document.getElementById('result-display');
+
+            if (posA.z > 1 || posB.z > 1) {
+                resultBox.innerHTML = '<div class="error-msg">시점이 투영 대상을 지나치거나 너무 가깝습니다. 카메라를 줌아웃 해주세요.</div>';
+                return;
+            }
+
+            // 화면상에서의 기울기 계산
+            const mathY_A = ch - posA.y;
+            const mathY_B = ch - posB.y;
+
+            const dx = posB.x - posA.x;
+            const dy = mathY_B - mathY_A;
+
+            if (Math.abs(dx) < 1e-5) {
+                resultBox.innerHTML = '<div class="error-msg">수직선이 발생하여 기울기가 무한대입니다.</div>';
+            } else {
+                const m = dy / dx;
+
+                // 소수나 분수 대신, 실제 투영 화면에서의 y값 차이 / x값 차이를 그대로 보여줌
+                // 소수점은 3자리까지만 표기하여 너무 길어지지 않게 처리
+                const str_dy = dy.toFixed(3);
+                const str_dx = dx.toFixed(3);
+
+                resultBox.innerHTML = '<div class="result-title">투영 기울기 계산 과정 (Δy / Δx)</div>' +
+                    '<div id="result-text" class="huge-result" style="font-size: 1.8em;">' +
+                    'm = ' + str_dy + ' / ' + str_dx +
+                    ' <span style="font-size: 0.5em; color: #aaa;">(' + m.toFixed(4) + ')</span>' +
+                    '</div>';
+            }
+
+            const length = Math.sqrt(dx * dx + Math.pow(posB.y - posA.y, 2));
+            if (length > 0.0001) {
+                const dirX = (posB.x - posA.x) / length;
+                const dirY = (posB.y - posA.y) / length;
+
+                const eSX = posA.x - dirX * 2000;
+                const eSY = posA.y - dirY * 2000;
+                const eEX = posA.x + dirX * 2000;
+                const eEY = posA.y + dirY * 2000;
+
+                ctx.strokeStyle = '#29b6f6';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.moveTo(eSX, eSY);
+                ctx.lineTo(eEX, eEY);
+                ctx.stroke();
+            }
+
+            // A', B' 점 표시
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath(); ctx.arc(posA.x, posA.y, 6, 0, Math.PI * 2); ctx.fill();
+
+            ctx.fillStyle = '#00ff00';
+            ctx.beginPath(); ctx.arc(posB.x, posB.y, 6, 0, Math.PI * 2); ctx.fill();
+
+            // 텍스트 라벨
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 15px Arial';
+            ctx.fillText("원점(0,0,0)", posA.x + 10, posA.y - 12);
+            ctx.fillText("방향점(a,b,c)", posB.x + 10, posB.y - 12);
+        }
+
+        // ==========================================
+        // 6. 버튼 이벤트
+        // ==========================================
+        document.getElementById('btn-apply').addEventListener('click', () => {
+            const a = parseFloat(document.getElementById('input-a').value) || 0;
+            const b = parseFloat(document.getElementById('input-b').value) || 0;
+            const c = parseFloat(document.getElementById('input-c').value) || 0;
+            update3DLine(a, b, c);
+            calculateProjection();
+        });
+
+        document.getElementById('btn-move-camera').addEventListener('click', () => {
+            const cx = parseFloat(document.getElementById('input-cx').value) || 0;
+            const cy = parseFloat(document.getElementById('input-cy').value) || 0;
+            const cz = parseFloat(document.getElementById('input-cz').value) || 0;
+            camera.position.set(cx, cy, cz);
+            controls.target.set(0, 0, 0);
+            controls.update();
+            calculateProjection();
+        });
+
+        // DOM이 모두 처리된 이후 안전하게 초기 그리기 시작
+        window.addEventListener('load', () => {
+            resizeLayout();
+            update3DLine(2, 3, 4);
+        });
+
+    </script>
+</body>
+
+</html>
